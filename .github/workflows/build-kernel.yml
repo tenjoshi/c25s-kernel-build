@@ -78,14 +78,28 @@ jobs:
           for f in $(git grep -l -- '-Werror' -- '*Makefile' '*Kbuild'); do
             sed -i -E 's/(^|[[:space:]])-Werror([[:space:]]|$)/\1-Wno-error\2/g' "$f"
           done
-          # Trace headers using TRACE_INCLUDE_PATH "." rely on GCC's
-          # directory-of-includer search; clang does not do it. Point them
-          # at their own directory relative to include/trace instead.
-          git grep -l '^#define TRACE_INCLUDE_PATH \.$' -- '*.h' | while IFS= read -r h; do
-            rel=$(python3 -c 'import os,sys; print(os.path.relpath(os.path.dirname(sys.argv[1]), "include/trace"))' "$h")
-            sed -i "s|^#define TRACE_INCLUDE_PATH \.$|#define TRACE_INCLUDE_PATH $rel|" "$h"
+          # MTK moved charger headers under mt-plat/v1/, but callers still
+          # include mt-plat/charger_{type,class}.h.
+          for f in $(git grep -lE '<mt-plat/(charger_type|charger_class)\.h>' -- '*.c' '*.h'); do
+            sed -i -E 's|<mt-plat/(charger_type|charger_class)\.h>|<mt-plat/v1/\1.h>|' "$f"
           done
-          echo "remaining dot trace headers: $(git grep -l '^#define TRACE_INCLUDE_PATH \.$' -- '*.h' | wc -l)"
+          grep -rlE --include=*.c --include=*.h '<mt-plat/(charger_type|charger_class)\.h>' "$VENDOR" 2>/dev/null | while IFS= read -r f; do
+            sed -i -E 's|<mt-plat/(charger_type|charger_class)\.h>|<mt-plat/v1/\1.h>|' "$f"
+          done
+          # Weak notifier stubs in the vendor sensor driver are declared with
+          # an argument but defined with an empty parameter list.
+          SENSOR=$(find "$VENDOR" -path '*oplus_sensor_devinfo/sensor_devinfo.c' | head -1)
+          if [ -n "$SENSOR" ]; then
+            sed -i 's/int register_lcdinfo_notifier()/int register_lcdinfo_notifier(struct notifier_block *nb)/' "$SENSOR"
+            sed -i 's/int unregister_lcdinfo_notifier()/int unregister_lcdinfo_notifier(struct notifier_block *nb)/' "$SENSOR"
+          fi
+          # Trace headers using TRACE_INCLUDE_PATH "." or "./" rely on GCC's
+          # directory-of-includer search; clang does not do it.
+          git grep -lE '^#define TRACE_INCLUDE_PATH \.(\/)?[[:space:]]*$' -- '*.h' | while IFS= read -r h; do
+            rel=$(python3 -c 'import os,sys; print(os.path.relpath(os.path.dirname(sys.argv[1]), "include/trace"))' "$h")
+            sed -i -E "s|^#define TRACE_INCLUDE_PATH \.(\/)?[[:space:]]*\$|#define TRACE_INCLUDE_PATH $rel|" "$h"
+          done
+          echo "remaining dot trace headers: $(git grep -lE '^#define TRACE_INCLUDE_PATH \.(\/)?[[:space:]]*$' -- '*.h' | wc -l)"
 
       - name: Install build dependencies
         run: |
@@ -127,10 +141,39 @@ jobs:
           export PATH="/opt/clang/bin:$PATH"
           set +e
           set -o pipefail
+          WNOERR="-Wno-error=strict-prototypes -Wno-error=implicit-int -Wno-error=incompatible-pointer-types -Wno-error=designated-init -Wno-error=date-time -Wno-error=return-type -Wno-error=implicit-function-declaration"
+          # Include directories the OEM build passes but the public tree's
+          # Makefiles do not (platform-specific MTK headers).
+          EXTRA_INCS=""
+          for d in \
+            drivers/misc/mediatek/usb20 \
+            drivers/staging/android/mtk_ion \
+            drivers/misc/mediatek/eccci \
+            drivers/misc/mediatek/scp/cm4 \
+            drivers/misc/mediatek/emi/mt6768 \
+            drivers/misc/mediatek/video/mt6768/videox \
+            drivers/misc/mediatek/video/mt6768/dispsys \
+            drivers/misc/mediatek/video/common/layering_rule_base/v1.1 \
+            drivers/misc/mediatek/video/common/wdma20 \
+            drivers/misc/mediatek/video/common/rdma20 \
+            drivers/devfreq \
+            drivers/misc/mediatek/base/power/ppm_v3/src/mach/mt6768 \
+            drivers/misc/mediatek/base/power/spm/mt6768 \
+            drivers/misc/mediatek/base/power/cpufreq_v1/src \
+            drivers/misc/mediatek/base/power/mt6768 \
+            drivers/misc/mediatek/ccu/src/mt6768 \
+            drivers/misc/mediatek/ext_disp/mt6768 \
+            drivers/misc/mediatek/cmdq/v3/mt6768 \
+            drivers/misc/mediatek/flashlight \
+            drivers/misc/mediatek/freqhopping/mt6768 \
+            drivers/misc/mediatek/leds/mt6768 \
+            drivers/misc/mediatek/m4u/mt6768 \
+            drivers/misc/mediatek/thermal/common/coolers \
+            drivers/tee/gud/500/MobiCoreDriver ; do
+            EXTRA_INCS="$EXTRA_INCS -I$GITHUB_WORKSPACE/$d"
+          done
           # -k: keep going after errors so one run reports every failure.
-          make -k -j"$(nproc)" \
-            KCFLAGS="-Wno-error=strict-prototypes -Wno-error=implicit-int -Wno-error=incompatible-pointer-types -Wno-error=designated-init -Wno-error=date-time -Wno-error=return-type -Wno-error=implicit-function-declaration" \
-            Image 2>&1 | tee build.log
+          make -k -j"$(nproc)" KCFLAGS="$WNOERR $EXTRA_INCS" Image 2>&1 | tee build.log
           rc=${PIPESTATUS[0]}
           echo "make exit code: $rc"
           if [ "$rc" -ne 0 ]; then
