@@ -60,6 +60,14 @@ jobs:
           # inline declaration without a visible body fails under clang.
           sed -i 's/^inline void uclamp_se_set(/void uclamp_se_set(/' kernel/sched/sched.h kernel/sched/core.c
           grep -n "^void uclamp_se_set" kernel/sched/sched.h kernel/sched/core.c
+          # Trace headers using TRACE_INCLUDE_PATH "." rely on GCC's
+          # directory-of-includer search; clang does not do it. Point them
+          # at their own directory relative to include/trace instead.
+          git grep -l '^#define TRACE_INCLUDE_PATH \.$' -- '*.h' | while IFS= read -r h; do
+            rel=$(python3 -c 'import os,sys; print(os.path.relpath(os.path.dirname(sys.argv[1]), "include/trace"))' "$h")
+            sed -i "s|^#define TRACE_INCLUDE_PATH \.$|#define TRACE_INCLUDE_PATH $rel|" "$h"
+          done
+          echo "remaining dot trace headers: $(git grep -l '^#define TRACE_INCLUDE_PATH \.$' -- '*.h' | wc -l)"
 
       - name: Install build dependencies
         run: |
