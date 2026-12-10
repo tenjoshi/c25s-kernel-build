@@ -48,6 +48,7 @@ def main():
     dry = '--dry-run' in sys.argv
     roots = args or ['.']
     changed = []
+    oem_rewrites = 0
 
     for root in roots:
         for path in walk(root):
@@ -55,7 +56,9 @@ def main():
                 src = open(path, encoding='utf-8', errors='surrogateescape').read()
             except OSError:
                 continue
+            orig = src
             dirp = os.path.dirname(path)
+            oem_rewrites += len(OEM_INC.findall(src))
             src = OEM_INC.sub(lambda m: m.group(1) + '<' + m.group(2) + '>', src)
 
             def repl(m):
@@ -68,13 +71,14 @@ def main():
                 return m.group(1) + '"%s"' % name
 
             out = INCLUDE.sub(repl, src)
-            if out != src:
+            if out != orig:
                 changed.append(path)
                 if not dry:
                     open(path, 'w', encoding='utf-8',
                          errors='surrogateescape').write(out)
 
-    print('local angle includes converted: %d' % len(changed))
+    print('files changed: %d (OEM kernel-4.x includes rewritten: %d)'
+          % (len(changed), oem_rewrites))
     for p in changed[:60]:
         print('  inc:', p)
     if dry:
