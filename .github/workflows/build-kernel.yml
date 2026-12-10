@@ -37,6 +37,11 @@ jobs:
           git -C vendor/oplus checkout -q FETCH_HEAD
           test -f vendor/oplus/kernel/oplus_performance/sched_assist/Kconfig
           test -d vendor/oplus/kernel_4.19/audio
+          # The released tree has this link pointing outside the source tree;
+          # repoint it at the vendor/oplus checkout so Kconfig can be sourced.
+          rm -f drivers/base/kernelFwUpdate
+          ln -s ../../vendor/oplus/kernel/touchpanel/kernelFwUpdate drivers/base/kernelFwUpdate
+          test -f drivers/base/kernelFwUpdate/Kconfig
           echo "vendor/oplus ready"
 
       - name: Install build dependencies
