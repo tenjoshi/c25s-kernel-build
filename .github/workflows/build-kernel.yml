@@ -54,6 +54,10 @@ jobs:
           # uxio_first includes <trace/uxio_first_opt_trace.h>; OEM builds put
           # its own directory on the include path.
           echo 'ccflags-y += -I$(src)' >> "$VENDOR/kernel/oplus_performance/uxio_first/Makefile"
+          # Vendor Makefiles turn every clang warning into an error; the
+          # code is not warning-clean under clang 11.
+          find "$VENDOR" -type f \( -name Makefile -o -name Kbuild \) -print0 | \
+            xargs -0 -r sed -i -E 's/(^|[[:space:]])-Werror([[:space:]]|$)/\1-Wno-error\2/g'
           echo "vendor/oplus ready at $VENDOR"
 
       - name: Patch source quirks
@@ -66,6 +70,14 @@ jobs:
           # external function (covers uclamp_se_set, ksm_flock,
           # blk_crypto_flock, binder helpers and the vendor sched code).
           python3 ci/patch_inline.py . "$VENDOR"
+          # Sibling headers included with <> instead of "" (kbuild does not
+          # put the source directory on the include path): quote them.
+          python3 ci/patch_includes.py . "$VENDOR"
+          # Plain -Werror in Makefiles promotes every warning to an error;
+          # MTK/Oplus code is not warning-clean under clang 11.
+          for f in $(git grep -l -- '-Werror' -- '*Makefile' '*Kbuild'); do
+            sed -i -E 's/(^|[[:space:]])-Werror([[:space:]]|$)/\1-Wno-error\2/g' "$f"
+          done
           # Trace headers using TRACE_INCLUDE_PATH "." rely on GCC's
           # directory-of-includer search; clang does not do it. Point them
           # at their own directory relative to include/trace instead.
