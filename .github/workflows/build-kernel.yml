@@ -167,6 +167,44 @@ jobs:
           grep -rl '\.usb_connect = mt_usb_connect,' "$VENDOR/kernel/charger" 2>/dev/null | while IFS= read -r f; do
             sed -i 's/\.usb_connect = mt_usb_connect,/.usb_connect = mt_usb_connect_v1,/; s/\.usb_disconnect = mt_usb_disconnect,/.usb_disconnect = mt_usb_disconnect_v1,/' "$f"
           done
+          # Define every OPPO_/OPLUS_ project ID referenced anywhere in the
+          # vendor tree; the OEM project header is not published.
+          python3 - "$VENDOR" <<'PY'
+          import os, re, sys
+          vendor = sys.argv[1]
+          ids = set()
+          for root, dirs, files in os.walk(vendor):
+              for fn in files:
+                  if not fn.endswith(('.c', '.h')):
+                      continue
+                  p = os.path.join(root, fn)
+                  try:
+                      s = open(p, encoding='utf-8', errors='ignore').read()
+                  except Exception:
+                      continue
+                  for m in re.finditer(r'\b(OPPO|OPLUS)_(\d+)\b', s):
+                      ids.add((m.group(1), int(m.group(2))))
+          if not ids:
+              raise SystemExit(0)
+          targets = [
+              os.path.join(vendor, 'kernel/system/include/oppo_project.h'),
+              os.path.join(vendor, 'kernel/system/include/oplus_project.h'),
+          ]
+          for t in targets:
+              if not os.path.exists(t):
+                  continue
+              s = open(t, encoding='utf-8', errors='ignore').read()
+              add = []
+              for prefix, num in sorted(ids):
+                  name = '%s_%d' % (prefix, num)
+                  if not re.search(r'#\s*define\s+' + name + r'\b', s):
+                      add.append('#ifndef %s\n#define %s %d\n#endif' % (name, name, num))
+              if add:
+                  i = s.rfind('#endif')
+                  s = s[:i] + '\n'.join(add) + '\n\n' + s[i:]
+                  open(t, 'w').write(s)
+          print('project ids defined:', sorted(ids)[:8], '... total', len(ids))
+          PY
 
       - name: Install build dependencies
         run: |
