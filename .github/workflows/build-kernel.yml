@@ -96,6 +96,29 @@ jobs:
             sed -i 's/int register_lcdinfo_notifier()/int register_lcdinfo_notifier(struct notifier_block *nb)/' "$SENSOR"
             sed -i 's/int unregister_lcdinfo_notifier()/int unregister_lcdinfo_notifier(struct notifier_block *nb)/' "$SENSOR"
           done
+          # mt6768's display context has no fpd_fence slot; the fpd notify
+          # path is only invoked by the mt6779 display driver, so use the
+          # existing backup slot to keep the vendor file compiling.
+          FPD=drivers/misc/oplus/oplus_display_onscreenfingerprint.c
+          if [ -f "$FPD" ]; then
+            sed -i 's/pgc->fpd_fence/pgc->cur_config_fence/g' "$FPD"
+          fi
+          # mt6768 has no AOD ioctl; map it to the LCM mode switch ioctl.
+          AOD=drivers/misc/oplus/oplus_display_alwaysondisplay.c
+          if [ -f "$AOD" ] && ! grep -q '#define DDP_SWITCH_AOD_MODE' "$AOD"; then
+            python3 - "$AOD" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          s = s.replace(
+              '#include "ddp_dsi.h"',
+              '#include "ddp_dsi.h"\n'
+              '#ifndef DDP_SWITCH_AOD_MODE\n'
+              '#define DDP_SWITCH_AOD_MODE DDP_SWITCH_LCM_MODE\n'
+              '#endif', 1)
+          open(p, 'w').write(s)
+          PY
+          fi
           # Trace headers using TRACE_INCLUDE_PATH "." or "./" rely on GCC's
           # directory-of-includer search; clang does not do it.
           git grep -lE '^#define TRACE_INCLUDE_PATH \.(\/)?[[:space:]]*$' -- '*.h' | while IFS= read -r h; do
@@ -176,6 +199,9 @@ jobs:
             drivers/tee/gud/500/MobiCoreDriver ; do
             EXTRA_INCS="$EXTRA_INCS -I$GITHUB_WORKSPACE/$d"
           done
+          # OEM headers are rewritten to <drivers/...> paths; make them
+          # resolvable from the kernel root.
+          EXTRA_INCS="$EXTRA_INCS -I$GITHUB_WORKSPACE"
           # -k: keep going after errors so one run reports every failure.
           make -k -j"$(nproc)" KCFLAGS="$WNOERR $EXTRA_INCS" Image 2>&1 | tee build.log
           rc=${PIPESTATUS[0]}
