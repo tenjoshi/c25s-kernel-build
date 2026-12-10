@@ -124,13 +124,31 @@ jobs:
 
       - name: Build Image
         run: |
-          set -e
           export PATH="/opt/clang/bin:$PATH"
-          make -j"$(nproc)" \
+          set +e
+          set -o pipefail
+          # -k: keep going after errors so one run reports every failure.
+          make -k -j"$(nproc)" \
             KCFLAGS="-Wno-error=strict-prototypes -Wno-error=implicit-int -Wno-error=incompatible-pointer-types -Wno-error=designated-init -Wno-error=date-time -Wno-error=return-type -Wno-error=implicit-function-declaration" \
-            Image
-          ls -l arch/arm64/boot/Image
-          strings arch/arm64/boot/Image | grep -m1 "Linux version" || true
+            Image 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          echo "make exit code: $rc"
+          if [ "$rc" -ne 0 ]; then
+            echo "=== unique build errors ==="
+            grep -E "error:|Error [0-9]+|undefined reference|fatal error" build.log | sort -u | head -200
+          else
+            ls -l arch/arm64/boot/Image
+            strings arch/arm64/boot/Image | grep -m1 "Linux version" || true
+          fi
+          exit "$rc"
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Collect outputs
         run: |
