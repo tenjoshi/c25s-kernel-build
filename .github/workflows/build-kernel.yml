@@ -28,6 +28,17 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Fetch vendor/oplus sources
+        run: |
+          set -e
+          git init vendor/oplus
+          git -C vendor/oplus remote add origin https://github.com/realme-mediatek-dev/android_vendor_oplus
+          git -C vendor/oplus fetch --depth 1 origin 585dd5e4b11a5c7c9d8863284fccb759fcef57d7
+          git -C vendor/oplus checkout -q FETCH_HEAD
+          test -f vendor/oplus/kernel/oplus_performance/sched_assist/Kconfig
+          test -d vendor/oplus/kernel_4.19/audio
+          echo "vendor/oplus ready"
+
       - name: Install build dependencies
         run: |
           sudo apt-get update -qq
