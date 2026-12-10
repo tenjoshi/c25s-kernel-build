@@ -81,10 +81,10 @@ jobs:
           # MTK moved charger headers under mt-plat/v1/, but callers still
           # include mt-plat/charger_{type,class}.h.
           for f in $(git grep -lE '<mt-plat/(charger_type|charger_class)\.h>' -- '*.c' '*.h'); do
-            sed -i -E 's|<mt-plat/(charger_type|charger_class)\.h>|<mt-plat/v1/\1.h>|' "$f"
+            sed -i -E 's#<mt-plat/(charger_type|charger_class)\.h>#<mt-plat/v1/\1.h>#' "$f"
           done
           grep -rlE --include=*.c --include=*.h '<mt-plat/(charger_type|charger_class)\.h>' "$VENDOR" 2>/dev/null | while IFS= read -r f; do
-            sed -i -E 's|<mt-plat/(charger_type|charger_class)\.h>|<mt-plat/v1/\1.h>|' "$f"
+            sed -i -E 's#<mt-plat/(charger_type|charger_class)\.h>#<mt-plat/v1/\1.h>#' "$f"
           done
           # Weak notifier stubs in the vendor sensor driver are declared with
           # an argument but defined with an empty parameter list.
