@@ -63,6 +63,10 @@ jobs:
           # inline declaration without a visible body fails under clang.
           sed -i 's/^inline void uclamp_se_set(/void uclamp_se_set(/' kernel/sched/sched.h kernel/sched/core.c
           grep -n "^void uclamp_se_set" kernel/sched/sched.h kernel/sched/core.c
+          # Same cross-TU inline issue for exported block layer helpers.
+          sed -i 's/^inline void ksm_flock(/void ksm_flock(/' include/linux/keyslot-manager.h block/keyslot-manager.c
+          sed -i 's/^inline void blk_crypto_flock(/void blk_crypto_flock(/' include/linux/blk-crypto.h block/blk-crypto.c
+          grep -n "^void ksm_flock\|^void blk_crypto_flock" include/linux/keyslot-manager.h block/keyslot-manager.c include/linux/blk-crypto.h block/blk-crypto.c
           # Trace headers using TRACE_INCLUDE_PATH "." rely on GCC's
           # directory-of-includer search; clang does not do it. Point them
           # at their own directory relative to include/trace instead.
