@@ -51,6 +51,9 @@ jobs:
           TRACE_HDR="$VENDOR/kernel/oplus_performance/sched_assist/sched_assist_trace.h"
           sed -i 's|^#define TRACE_INCLUDE_PATH \.$|#define TRACE_INCLUDE_PATH ../../kernel/sched_assist|' "$TRACE_HDR"
           grep -n "TRACE_INCLUDE_PATH" "$TRACE_HDR" | tail -2
+          # uxio_first includes <trace/uxio_first_opt_trace.h>; OEM builds put
+          # its own directory on the include path.
+          echo 'ccflags-y += -I$(src)' >> "$VENDOR/kernel/oplus_performance/uxio_first/Makefile"
           echo "vendor/oplus ready at $VENDOR"
 
       - name: Patch source quirks
