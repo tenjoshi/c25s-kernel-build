@@ -1,6 +1,16 @@
 name: build-kernel
 on:
   workflow_dispatch:
+    inputs:
+      scope:
+        description: "full Image or quick compile of the charger directory"
+        required: false
+        default: full
+        type: choice
+        options:
+          - full
+          - charger
+          - clean
 
 permissions:
   contents: read
@@ -12,7 +22,10 @@ jobs:
     env:
       ARCH: arm64
       CROSS_COMPILE: aarch64-linux-gnu-
-      CC: clang
+      CC: "ccache clang"
+      CCACHE_DIR: /home/runner/.ccache
+      CCACHE_MAXSIZE: 3G
+      CCACHE_COMPRESS: "true"
       LD: ld.lld
       AR: llvm-ar
       NM: llvm-nm
@@ -27,6 +40,15 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 1
+
+      - name: Restore ccache
+        if: ${{ (github.event.inputs.scope || 'full') != 'clean' }}
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-${{ github.run_id }}
+          restore-keys: |
+            ccache-
 
       - name: Fetch vendor/oplus sources
         run: |
@@ -212,7 +234,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
             bc bison flex libssl-dev libelf-dev cpio rsync kmod \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
-            device-tree-compiler lz4 zstd python3 curl
+            device-tree-compiler lz4 zstd python3 curl ccache
           sudo apt-get install -y -qq libtinfo5 || true
 
       - name: Fetch clang-r383902
@@ -244,6 +266,15 @@ jobs:
       - name: Build Image
         run: |
           export PATH="/opt/clang/bin:$PATH"
+          SCOPE="${{ github.event.inputs.scope || 'full' }}"
+          if [ "$SCOPE" = "clean" ]; then
+            export CCACHE_DISABLE=1
+          fi
+          if [ "$SCOPE" = "charger" ]; then
+            TARGET="drivers/power/oplus/"
+          else
+            TARGET="Image"
+          fi
           set +e
           set -o pipefail
           WNOERR="-Wno-error=strict-prototypes -Wno-error=implicit-int -Wno-error=incompatible-pointer-types -Wno-error=designated-init -Wno-error=date-time -Wno-error=return-type -Wno-error=implicit-function-declaration"
@@ -282,13 +313,13 @@ jobs:
           # resolvable from the kernel root.
           EXTRA_INCS="$EXTRA_INCS -I$GITHUB_WORKSPACE"
           # -k: keep going after errors so one run reports every failure.
-          make -k -j"$(nproc)" KCFLAGS="$WNOERR $EXTRA_INCS" Image 2>&1 | tee build.log
+          make -k -j"$(nproc)" KCFLAGS="$WNOERR $EXTRA_INCS" $TARGET 2>&1 | tee build.log
           rc=${PIPESTATUS[0]}
-          echo "make exit code: $rc"
+          echo "make exit code: $rc (scope=$SCOPE)"
           if [ "$rc" -ne 0 ]; then
             echo "=== unique build errors ==="
             grep -E "error:|Error [0-9]+|undefined reference|fatal error" build.log | sort -u | head -200
-          else
+          elif [ "$SCOPE" != "charger" ]; then
             ls -l arch/arm64/boot/Image
             strings arch/arm64/boot/Image | grep -m1 "Linux version" || true
           fi
@@ -303,6 +334,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Collect outputs
+        if: ${{ (github.event.inputs.scope || 'full') != 'charger' }}
         run: |
           mkdir -p out
           cp arch/arm64/boot/Image out/Image
@@ -311,6 +343,7 @@ jobs:
           ls -lh out
 
       - name: Upload kernel Image
+        if: ${{ (github.event.inputs.scope || 'full') != 'charger' }}
         uses: actions/upload-artifact@v4
         with:
           name: kernel-image
