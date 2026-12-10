@@ -46,6 +46,11 @@ jobs:
           rm -f drivers/base/kernelFwUpdate
           ln -s ../../../vendor/oplus/kernel/touchpanel/kernelFwUpdate drivers/base/kernelFwUpdate
           test -f drivers/base/kernelFwUpdate/Kconfig
+          # TRACE_INCLUDE_PATH is resolved relative to include/trace/;
+          # "." does not point at the sched_assist sources in this layout.
+          TRACE_HDR="$VENDOR/kernel/oplus_performance/sched_assist/sched_assist_trace.h"
+          sed -i 's|^#define TRACE_INCLUDE_PATH \.$|#define TRACE_INCLUDE_PATH ../../kernel/sched_assist|' "$TRACE_HDR"
+          grep -n "TRACE_INCLUDE_PATH" "$TRACE_HDR" | tail -2
           echo "vendor/oplus ready at $VENDOR"
 
       - name: Patch source quirks
