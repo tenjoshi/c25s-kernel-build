@@ -14,6 +14,10 @@ import re
 import sys
 
 INCLUDE = re.compile(r'^(\s*#\s*include\s*)<([^>]+)>', re.MULTILINE)
+# OEM Android trees hardcode paths like ../../kernel-4.14/drivers/...;
+# rewrite them to <drivers/...> (the build adds -I<kernel root>).
+OEM_INC = re.compile(
+    r'^(\s*#\s*include\s*)"[^"]*kernel-4\.1[49]/([^"]+)"', re.MULTILINE)
 
 WORKSPACE = os.getcwd()
 INCLUDE_ROOTS = [
@@ -52,6 +56,7 @@ def main():
             except OSError:
                 continue
             dirp = os.path.dirname(path)
+            src = OEM_INC.sub(lambda m: m.group(1) + '<' + m.group(2) + '>', src)
 
             def repl(m):
                 name = m.group(2)
