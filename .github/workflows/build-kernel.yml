@@ -31,18 +31,22 @@ jobs:
       - name: Fetch vendor/oplus sources
         run: |
           set -e
-          git init vendor/oplus
-          git -C vendor/oplus remote add origin https://github.com/realme-mediatek-dev/android_vendor_oplus
-          git -C vendor/oplus fetch --depth 1 origin 585dd5e4b11a5c7c9d8863284fccb759fcef57d7
-          git -C vendor/oplus checkout -q FETCH_HEAD
-          test -f vendor/oplus/kernel/oplus_performance/sched_assist/Kconfig
-          test -d vendor/oplus/kernel_4.19/audio
-          # The released tree has this link pointing outside the source tree;
-          # repoint it at the vendor/oplus checkout so Kconfig can be sourced.
+          # The kernel tree's symlinks (e.g. kernel/sched_assist) point at
+          # ../../vendor/oplus/... : vendor/oplus must be a sibling of the
+          # kernel source directory, not a subdirectory of it.
+          VENDOR="$(dirname "$GITHUB_WORKSPACE")/vendor/oplus"
+          rm -rf "$VENDOR"
+          git init "$VENDOR"
+          git -C "$VENDOR" remote add origin https://github.com/realme-mediatek-dev/android_vendor_oplus
+          git -C "$VENDOR" fetch --depth 1 origin 585dd5e4b11a5c7c9d8863284fccb759fcef57d7
+          git -C "$VENDOR" checkout -q FETCH_HEAD
+          test -f "$VENDOR/kernel/oplus_performance/sched_assist/Kconfig"
+          test -d "$VENDOR/kernel_4.19/audio"
+          # This link in the released tree points at a bogus vnd/... path.
           rm -f drivers/base/kernelFwUpdate
-          ln -s ../../vendor/oplus/kernel/touchpanel/kernelFwUpdate drivers/base/kernelFwUpdate
+          ln -s ../../../vendor/oplus/kernel/touchpanel/kernelFwUpdate drivers/base/kernelFwUpdate
           test -f drivers/base/kernelFwUpdate/Kconfig
-          echo "vendor/oplus ready"
+          echo "vendor/oplus ready at $VENDOR"
 
       - name: Install build dependencies
         run: |
