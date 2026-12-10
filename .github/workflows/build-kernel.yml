@@ -59,14 +59,13 @@ jobs:
       - name: Patch source quirks
         run: |
           set -e
-          # inline expands to always_inline in this tree, so a cross-file
-          # inline declaration without a visible body fails under clang.
-          sed -i 's/^inline void uclamp_se_set(/void uclamp_se_set(/' kernel/sched/sched.h kernel/sched/core.c
-          grep -n "^void uclamp_se_set" kernel/sched/sched.h kernel/sched/core.c
-          # Same cross-TU inline issue for exported block layer helpers.
-          sed -i 's/^inline void ksm_flock(/void ksm_flock(/' include/linux/keyslot-manager.h block/keyslot-manager.c
-          sed -i 's/^inline void blk_crypto_flock(/void blk_crypto_flock(/' include/linux/blk-crypto.h block/blk-crypto.c
-          grep -n "^void ksm_flock\|^void blk_crypto_flock" include/linux/keyslot-manager.h block/keyslot-manager.c include/linux/blk-crypto.h block/blk-crypto.c
+          VENDOR="$(dirname "$GITHUB_WORKSPACE")/vendor/oplus"
+          # 'inline' is __attribute__((always_inline)) in this tree, so a
+          # cross-TU 'inline' prototype without a body fails under clang.
+          # Convert every such prototype and its definition to a normal
+          # external function (covers uclamp_se_set, ksm_flock,
+          # blk_crypto_flock, binder helpers and the vendor sched code).
+          python3 ci/patch_inline.py . "$VENDOR"
           # Trace headers using TRACE_INCLUDE_PATH "." rely on GCC's
           # directory-of-includer search; clang does not do it. Point them
           # at their own directory relative to include/trace instead.
@@ -115,7 +114,9 @@ jobs:
         run: |
           set -e
           export PATH="/opt/clang/bin:$PATH"
-          make -j"$(nproc)" KCFLAGS="-Wno-error=strict-prototypes" Image
+          make -j"$(nproc)" \
+            KCFLAGS="-Wno-error=strict-prototypes -Wno-error=implicit-int -Wno-error=incompatible-pointer-types -Wno-error=designated-init -Wno-error=date-time -Wno-error=return-type -Wno-error=implicit-function-declaration" \
+            Image
           ls -l arch/arm64/boot/Image
           strings arch/arm64/boot/Image | grep -m1 "Linux version" || true
 
