@@ -80,19 +80,22 @@ jobs:
           done
           # MTK moved charger headers under mt-plat/v1/, but callers still
           # include mt-plat/charger_{type,class}.h.
-          for f in $(git grep -lE '<mt-plat/(charger_type|charger_class)\.h>' -- '*.c' '*.h'); do
-            sed -i -E 's#<mt-plat/(charger_type|charger_class)\.h>#<mt-plat/v1/\1.h>#' "$f"
+          for f in $(git grep -lE '<mt-plat/(charger_type|charger_class|mtk_charger|mtk_battery|prop_chgalgo_class)\.h>' -- '*.c' '*.h'); do
+            sed -i -E 's#<mt-plat/(charger_type|charger_class|mtk_charger|mtk_battery|prop_chgalgo_class)\.h>#<mt-plat/v1/\1.h>#' "$f"
           done
-          grep -rlE --include=*.c --include=*.h '<mt-plat/(charger_type|charger_class)\.h>' "$VENDOR" 2>/dev/null | while IFS= read -r f; do
-            sed -i -E 's#<mt-plat/(charger_type|charger_class)\.h>#<mt-plat/v1/\1.h>#' "$f"
+          grep -rlE --include=*.c --include=*.h '<mt-plat/(charger_type|charger_class|mtk_charger|mtk_battery|prop_chgalgo_class)\.h>' "$VENDOR" 2>/dev/null | while IFS= read -r f; do
+            sed -i -E 's#<mt-plat/(charger_type|charger_class|mtk_charger|mtk_battery|prop_chgalgo_class)\.h>#<mt-plat/v1/\1.h>#' "$f"
           done
+          # mtk_gpio.h was not published; the charger code includes it but
+          # uses none of its symbols.
+          GPIOSTUB=drivers/misc/mediatek/include/mt-plat/mtk_gpio.h
+          [ -f "$GPIOSTUB" ] || : > "$GPIOSTUB"
           # Weak notifier stubs in the vendor sensor driver are declared with
           # an argument but defined with an empty parameter list.
-          SENSOR=$(find "$VENDOR" -path '*oplus_sensor_devinfo/sensor_devinfo.c' | head -1)
-          if [ -n "$SENSOR" ]; then
+          find "$VENDOR" -path '*oplus_sensor_devinfo/sensor_devinfo.c' | while IFS= read -r SENSOR; do
             sed -i 's/int register_lcdinfo_notifier()/int register_lcdinfo_notifier(struct notifier_block *nb)/' "$SENSOR"
             sed -i 's/int unregister_lcdinfo_notifier()/int unregister_lcdinfo_notifier(struct notifier_block *nb)/' "$SENSOR"
-          fi
+          done
           # Trace headers using TRACE_INCLUDE_PATH "." or "./" rely on GCC's
           # directory-of-includer search; clang does not do it.
           git grep -lE '^#define TRACE_INCLUDE_PATH \.(\/)?[[:space:]]*$' -- '*.h' | while IFS= read -r h; do
@@ -146,6 +149,7 @@ jobs:
           # Makefiles do not (platform-specific MTK headers).
           EXTRA_INCS=""
           for d in \
+            drivers/misc/mediatek/include/mt-plat \
             drivers/misc/mediatek/usb20 \
             drivers/staging/android/mtk_ion \
             drivers/misc/mediatek/eccci \
