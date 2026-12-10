@@ -87,7 +87,7 @@ jobs:
         run: |
           set -e
           export PATH="/opt/clang/bin:$PATH"
-          make -j"$(nproc)" Image
+          make -j"$(nproc)" KCFLAGS="-Wno-error=strict-prototypes" Image
           ls -l arch/arm64/boot/Image
           strings arch/arm64/boot/Image | grep -m1 "Linux version" || true
 
