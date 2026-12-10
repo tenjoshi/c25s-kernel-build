@@ -126,6 +126,47 @@ jobs:
             sed -i -E "s|^#define TRACE_INCLUDE_PATH \.(\/)?[[:space:]]*\$|#define TRACE_INCLUDE_PATH $rel|" "$h"
           done
           echo "remaining dot trace headers: $(git grep -lE '^#define TRACE_INCLUDE_PATH \.(\/)?[[:space:]]*$' -- '*.h' | wc -l)"
+          # --- charger/platform fixes (round 2) ---
+          # oppo_project.h is published under vendor kernel/system/include,
+          # but the charger code includes <soc/oppo/oppo_project.h>.
+          mkdir -p include/soc
+          rm -rf include/soc/oppo
+          ln -s "$VENDOR/kernel/system/include" include/soc/oppo
+          # struct mtk_pmic is defined per platform header; the mt6769R
+          # header lacks it while CONFIG_OPLUS_CHARGER_MTK_CHGIC is enabled.
+          H="$VENDOR/kernel/charger/charger_ic/oplus_battery_mtk6769R.h"
+          if [ -f "$H" ] && ! grep -q 'struct mtk_pmic' "$H"; then
+            python3 - "$H" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          i = s.rfind('#endif')
+          s = s[:i] + 'struct mtk_pmic {\n\tstruct mtk_charger *oplus_info;\n};\n\n' + s[i:]
+          open(p, 'w').write(s)
+          PY
+          fi
+          # The vendor charger ICs initialize three HVDCP callbacks that the
+          # public charger_class.h does not declare.
+          python3 - <<'PY'
+          import re
+          add = ("\n\tint (*send_hvdcp_pattern_ex)(struct charger_device *dev, bool up);"
+                 "\n\tint (*reset_hvdcp_ta_ex)(struct charger_device *dev);"
+                 "\n\tint (*hvdcp_can_enabled)(struct charger_device *dev, bool *en);")
+          for p in ("drivers/power/supply/charger_class.h",
+                    "drivers/misc/mediatek/include/mt-plat/v1/charger_class.h"):
+              s = open(p).read()
+              if "send_hvdcp_pattern_ex" in s:
+                  continue
+              m = re.search(r"struct charger_ops\s*\{.*?\n\};", s, re.S)
+              if not m:
+                  raise SystemExit("charger_ops not found: " + p)
+              s = s[:m.end() - 3] + add + s[m.end() - 3:]
+              open(p, "w").write(s)
+          PY
+          # Kernel exports mt_usb_connect_v1/mt_usb_disconnect_v1.
+          grep -rl '\.usb_connect = mt_usb_connect,' "$VENDOR/kernel/charger" 2>/dev/null | while IFS= read -r f; do
+            sed -i 's/\.usb_connect = mt_usb_connect,/.usb_connect = mt_usb_connect_v1,/; s/\.usb_disconnect = mt_usb_disconnect,/.usb_disconnect = mt_usb_disconnect_v1,/' "$f"
+          done
 
       - name: Install build dependencies
         run: |
