@@ -1,0 +1,87 @@
+name: build-kernel
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    env:
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      CC: clang
+      LD: ld.lld
+      AR: llvm-ar
+      NM: llvm-nm
+      OBJCOPY: llvm-objcopy
+      OBJDUMP: llvm-objdump
+      READELF: llvm-readelf
+      OBJSIZE: llvm-size
+      STRIP: llvm-strip
+      LLVM_IAS: "1"
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            bc bison flex libssl-dev libelf-dev cpio rsync kmod \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            device-tree-compiler lz4 zstd python3 curl
+          sudo apt-get install -y -qq libtinfo5 || true
+
+      - name: Fetch clang-r383902
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o /tmp/clang.tar.gz \
+            "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/tags/android-12.0.0_r1/clang-r383902.tar.gz"
+          sudo mkdir -p /opt/clang
+          sudo tar -xzf /tmp/clang.tar.gz -C /opt/clang
+          echo "/opt/clang/bin" >> "$GITHUB_PATH"
+          export PATH="/opt/clang/bin:$PATH"
+          if ! clang --version; then
+            sudo ln -sf /lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libtinfo.so.5
+          fi
+          clang --version
+
+      - name: Configure kernel
+        run: |
+          set -e
+          export PATH="/opt/clang/bin:$PATH"
+          cp ci/device_config .config
+          scripts/config --disable MODULE_SIG_FORCE
+          scripts/config --disable DEBUG_INFO
+          scripts/config --set-str LOCALVERSION "+"
+          scripts/config --enable MODVERSIONS
+          make olddefconfig
+          grep -E "^CONFIG_(LOCALVERSION|MODVERSIONS|MODULE_SIG_FORCE|DEBUG_INFO|CC_IS_CLANG)=" .config || true
+
+      - name: Build Image
+        run: |
+          set -e
+          export PATH="/opt/clang/bin:$PATH"
+          make -j"$(nproc)" Image
+          ls -l arch/arm64/boot/Image
+          strings arch/arm64/boot/Image | grep -m1 "Linux version" || true
+
+      - name: Collect outputs
+        run: |
+          mkdir -p out
+          cp arch/arm64/boot/Image out/Image
+          cp System.map out/System.map
+          sha256sum out/Image
+          ls -lh out
+
+      - name: Upload kernel Image
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-image
+          path: out/
+          if-no-files-found: error
