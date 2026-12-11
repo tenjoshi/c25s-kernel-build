@@ -260,6 +260,7 @@ jobs:
           scripts/config --disable DEBUG_INFO
           scripts/config --set-str LOCALVERSION "+"
           scripts/config --enable MODVERSIONS
+          scripts/config --disable TOUCHPANEL_ILITEK_ILITEK7807S
           make olddefconfig
           grep -E "^CONFIG_(LOCALVERSION|MODVERSIONS|MODULE_SIG_FORCE|DEBUG_INFO|CC_IS_CLANG)=" .config || true
 
