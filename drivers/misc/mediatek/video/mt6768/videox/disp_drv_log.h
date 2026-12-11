@@ -48,6 +48,13 @@
 				__func__, __LINE__, ##args);		\
 	} while (0)
 
+#ifndef DISP_PR_ERR
+#define DISP_PR_ERR DISPERR
+#endif
+#ifndef DISP_PR_INFO
+#define DISP_PR_INFO DISPINFO
+#endif
+
 #define DISPPR_FENCE(string, args...)					\
 	do {								\
 		dprec_logger_pr(DPREC_LOGGER_FENCE, string, ##args);	\

@@ -219,4 +219,15 @@ static inline void pm_wakeup_hard_event(struct device *dev)
 	return pm_wakeup_dev_event(dev, 0, true);
 }
 
+/*
+ * C25s 4.19 compat: vendor charger/display/audio code calls
+ * wakeup_source_trash(), which newer kernels provide. Unlike wakeup_source_create(),
+ * wakeup_source_prepare() does not kstrdup() ws->name, and the callers pass
+ * embedded/static wakeup_source objects, so wakeup_source_destroy() (which
+ * kfree()s) would free an invalid pointer. Just detach the source instead.
+ */
+#ifndef wakeup_source_trash
+#define wakeup_source_trash(ws) wakeup_source_remove(ws)
+#endif
+
 #endif /* _LINUX_PM_WAKEUP_H */
