@@ -540,6 +540,21 @@ jobs:
           sha256sum out/Image
           ls -lh out
 
+      - name: Repack boot image
+        if: ${{ (github.event.inputs.scope || 'full') != 'charger' }}
+        run: |
+          python3 ci/repack_boot.py ci/boot_noslub.img out/Image out/boot.img
+          sha256sum out/boot.img
+          ls -lh out
+
+      - name: Upload boot image
+        if: ${{ (github.event.inputs.scope || 'full') != 'charger' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-image
+          path: out/boot.img
+          if-no-files-found: error
+
       - name: Upload kernel Image
         if: ${{ (github.event.inputs.scope || 'full') != 'charger' }}
         uses: actions/upload-artifact@v4
