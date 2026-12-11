@@ -359,6 +359,44 @@ jobs:
           open(p, "w").write(s)
           print("patched bq2589x OTG guards")
           PY
+          # --- C25s: the prebuilt vendor modules (wlan/bt/gps/wmt/connfem/
+          # fpsgo/udc_lib) carry genksyms CRCs from the ROM's own kernel
+          # image.  module_layout differs first, so every module is rejected
+          # with "disagrees about version of symbol module_layout" even
+          # though the sources, config and ABI match.  Accept a mismatched
+          # symbol (keeping the mismatch in dmesg) instead of failing the
+          # whole module load.
+          python3 - <<'PY'
+          p = "kernel/module.c"
+          s = open(p).read()
+          if "C25S_SKIP_MODVERSIONS_CHECK" in s:
+              print("modversion CRC check already relaxed")
+              raise SystemExit(0)
+          old = ("\t\tif (versions[i].crc == crcval)\n"
+                 "\t\t\treturn 1;\n"
+                 "\t\tpr_debug(\"Found checksum %X vs module %lX\\n\",\n"
+                 "\t\t\t crcval, versions[i].crc);\n"
+                 "\t\tgoto bad_version;\n")
+          new = ("\t\tif (versions[i].crc == crcval)\n"
+                 "\t\t\treturn 1;\n"
+                 "\t\t/* C25S_SKIP_MODVERSIONS_CHECK: vendor modules were\n"
+                 "\t\t * built against the ROM kernel image; CRCs differ. */\n"
+                 "\t\tpr_warn(\"%s: C25S: %s crc 0x%lx != kernel 0x%x, accepted\\n\",\n"
+                 "\t\t\tinfo->name, symname, versions[i].crc, crcval);\n"
+                 "\t\treturn 1;\n")
+          if old not in s:
+              raise SystemExit("check_version mismatch block not found")
+          s = s.replace(old, new, 1)
+          old_label = ("bad_version:\n"
+                       "\tpr_warn(\"%s: disagrees about version of symbol %s\\n\",\n"
+                       "\t       info->name, symname);\n"
+                       "\treturn 0;\n")
+          if old_label not in s:
+              raise SystemExit("bad_version label not found")
+          s = s.replace(old_label, "", 1)
+          open(p, "w").write(s)
+          print("patched modversion CRC check for vendor modules")
+          PY
 
       - name: Install build dependencies
         run: |
