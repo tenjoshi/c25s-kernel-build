@@ -308,6 +308,57 @@ jobs:
           }
           EOF
           fi
+          # --- C25s: the extcon driver may probe before the BQ2589X charger
+          # driver; its ops then run with a NULL drvdata. Guard the OTG paths
+          # so early boot does not panic; the real charger probe follows.
+          python3 - "$VENDOR" <<'PY'
+          import sys
+          p = sys.argv[1] + "/kernel/charger/charger_ic/oplus_sy6970_charger.c"
+          s = open(p).read()
+          if "C25S_BQ_OTG_GUARD" in s:
+              print("bq2589x OTG guards already present")
+              raise SystemExit(0)
+          old = """static int bq2589x_set_otg(struct charger_device *chg_dev, bool en)
+          {
+          	int ret;
+          	struct bq2589x *bq = dev_get_drvdata(&chg_dev->dev);
+          """
+          new = """static int bq2589x_set_otg(struct charger_device *chg_dev, bool en)
+          {
+          	int ret;
+          	struct bq2589x *bq = dev_get_drvdata(&chg_dev->dev);
+          	/* C25S_BQ_OTG_GUARD: extcon may probe before the charger driver */
+          	if (!bq) {
+          		pr_err("bq2589x_set_otg: charger not ready, skip\\n");
+          		return 0;
+          	}
+          """
+          if old not in s:
+              raise SystemExit("bq2589x_set_otg pattern not found")
+          s = s.replace(old, new, 1)
+          old2 = """static int bq2589x_set_boost_ilmt(struct charger_device *chg_dev, u32 curr)
+          {
+          	struct bq2589x *bq = dev_get_drvdata(&chg_dev->dev);
+          	int ret;
+          """
+          new2 = """static int bq2589x_set_boost_ilmt(struct charger_device *chg_dev, u32 curr)
+          {
+          	struct bq2589x *bq = dev_get_drvdata(&chg_dev->dev);
+          	int ret;
+
+          	/* C25S_BQ_OTG_GUARD */
+          	if (!bq)
+          		return 0;
+          """
+          if old2 not in s:
+              raise SystemExit("bq2589x_set_boost_ilmt pattern not found")
+          s = s.replace(old2, new2, 1)
+          if "if (g_oplus_chip) power_supply_changed" not in s:
+              s = s.replace("\tpower_supply_changed(g_oplus_chip->usb_psy);",
+                            "\tif (g_oplus_chip) power_supply_changed(g_oplus_chip->usb_psy);", 1)
+          open(p, "w").write(s)
+          print("patched bq2589x OTG guards")
+          PY
 
       - name: Install build dependencies
         run: |
