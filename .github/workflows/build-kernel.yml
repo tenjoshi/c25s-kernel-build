@@ -265,11 +265,6 @@ jobs:
               return 0;
           }
 
-          void musb_ctrl_host(bool on_off)
-          {
-              (void)on_off;
-          }
-
           /* copied from oplus_battery_mtk6781R.c:221 (same API as
            * drivers/power/supply/mediatek/charger/mtk_charger.c:3487) */
           void sc_select_charging_current(struct charger_manager *info,
@@ -397,33 +392,11 @@ jobs:
           open(p, "w").write(s)
           print("patched modversion CRC check for vendor modules")
           PY
-          # --- C25s: project 0x2167C is TCPC-controlled. The published
-          # AndroidT usb20_host.c still registers the IDDIG host EINT and
-          # sets vbus_control=1 for TCPC builds; on this device the ID pin
-          # latches MUSB into host mode, which blocks VBUS detection and
-          # charging (the stock C25s driver does not do this: typec_control=1,
-          # vbus_control=0). Drop the IDDIG host switch.
-          python3 - <<'PY'
-          p = "drivers/misc/mediatek/usb20/mt6768/usb20_host.c"
-          s = open(p).read()
-          if "C25S_TYPEC_NO_IDDIG" in s:
-              print("usb20 IDDIG switch already patched")
-              raise SystemExit(0)
-          old = ("\tDBG(0, \"host controlled by IDDIG\\n\");\n"
-                 "\tiddig_int_init();\n"
-                 "\tvbus_control = 1;\n")
-          new = ("\t/* C25S_TYPEC_NO_IDDIG: project 0x2167C is TCPC-controlled;\n"
-                 "\t * registering the IDDIG host EINT latches MUSB into host\n"
-                 "\t * mode and blocks VBUS detection/charging. The stock C25s\n"
-                 "\t * driver does not init IDDIG here (vbus_control=0). */\n"
-                 "\tDBG(0, \"host controlled by TYPEC\\n\");\n"
-                 "\tvbus_control = 0;\n")
-          if old not in s:
-              raise SystemExit("usb20 mt_usb_otg_init IDDIG block not found")
-          s = s.replace(old, new, 1)
-          open(p, "w").write(s)
-          print("patched usb20 IDDIG host switch (TCPC only)")
-          PY
+          # --- C25s: program the TCPC sink role like the stock driver.
+          # The published AndroidT tree registers the IDDIG host EINT and
+          # never programs the TCPC role, so the port stays source/DRP and
+          # chargers never apply VBUS. See ci/patch_tcpc_role.py.
+          python3 ci/patch_tcpc_role.py
 
       - name: Install build dependencies
         run: |
