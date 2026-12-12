@@ -26,10 +26,23 @@ else:
 extern int oplus_bq2589x_enable_otg(void);
 extern int oplus_bq2589x_disable_otg(void);
 
+static bool c25s_otg_boost_on;
+
 int set_chr_enable_otg(unsigned int enable)
 {
-\tif (enable)
-\t\treturn oplus_bq2589x_enable_otg();
+\tint ret;
+
+\tif (enable) {
+\t\tret = oplus_bq2589x_enable_otg();
+\t\tif (!ret)
+\t\t\tc25s_otg_boost_on = true;
+\t\treturn ret;
+\t}
+\t/* Do not touch the charger at boot/OTG-off if the boost was never on:
+\t * bq2589x_disable_otg() there breaks the wall-charger power path. */
+\tif (!c25s_otg_boost_on)
+\t\treturn 0;
+\tc25s_otg_boost_on = false;
 \treturn oplus_bq2589x_disable_otg();
 }"""
     if old_set not in source:
@@ -43,6 +56,9 @@ int set_chr_enable_otg(unsigned int enable)
     new_switch = (
         '\t\tprintk(KERN_ERR "[OPLUS_CHG][%s]: otg switch[%d]\\n", __func__, value);\n'
         "\t\tmusb_ctrl_host(value);\n"
+        "\t\t/* C25S_OTG_BOOST: let TCPC reach Attached.SRC before VBUS. */\n"
+        "\t\tif (value)\n"
+        "\t\t\tmsleep(800);\n"
         "\t\tset_chr_enable_otg(value);\n"
     )
     if old_switch not in source:
@@ -55,7 +71,7 @@ int set_chr_enable_otg(unsigned int enable)
         "int oplus_otg_disable_by_buckboost(void) { return 0; }"
     )
     new_stub = (
-        "bool oplus_otgctl_by_buckboost(void) { return false; }\n"
+        "bool oplus_otgctl_by_buckboost(void) { return c25s_otg_boost_on; }\n"
         "int oplus_otg_enable_by_buckboost(void) { return set_chr_enable_otg(1); }\n"
         "int oplus_otg_disable_by_buckboost(void) { return set_chr_enable_otg(0); }"
     )
