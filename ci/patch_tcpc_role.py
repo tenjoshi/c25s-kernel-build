@@ -18,10 +18,11 @@ ANCHOR = "void mt_usb_otg_init(struct musb *musb)\n{\n"
 
 HELPERS = '''/* C25S_STOCK_OTG_ROLE: mirror the stock 4.19 oplus_set_otg_switch_status().
  * The stock kernel keeps the generic MTK mt_usb_otg_init (IDDIG +
- * vbus_control=1) and changes the Type-C role from the vendor battery
- * driver via tcpm_typec_change_role_postpone(): SNK when OTG is off,
- * TRY_SRC when it is on, with postpone=true. Do not use DRP or an
- * immediate role change here. */
+ * vbus_control=1), changes the Type-C role from the vendor battery driver
+ * via tcpm_typec_change_role_postpone() and then switches the MUSB
+ * controller with mt_usb_host_connect()/mt_usb_host_disconnect() as the
+ * stock otg_tcp_notifier_call() does. SNK when OTG is off, TRY_SRC when it
+ * is on, with postpone=true. Do not use DRP or an immediate role change. */
 #ifdef CONFIG_TCPC_CLASS
 void musb_ctrl_host(bool on_off)
 {
@@ -31,10 +32,18 @@ void musb_ctrl_host(bool on_off)
 \t\tDBG(0, "musb_ctrl_host: type_c_port0 not ready\\n");
 \t\treturn;
 \t}
+\tif (!mtk_musb) {
+\t\tDBG(0, "musb_ctrl_host: mtk_musb not ready\\n");
+\t\treturn;
+\t}
 \tDBG(0, "musb_ctrl_host(%d): %s\\n", on_off,
 \t    on_off ? "TRY_SRC" : "SNK");
 \ttcpm_typec_change_role_postpone(tcpc,
 \t    on_off ? TYPEC_ROLE_TRY_SRC : TYPEC_ROLE_SNK, true);
+\tif (on_off)
+\t\tmt_usb_host_connect(0);
+\telse
+\t\tmt_usb_host_disconnect(0);
 }
 EXPORT_SYMBOL(musb_ctrl_host);
 #endif
