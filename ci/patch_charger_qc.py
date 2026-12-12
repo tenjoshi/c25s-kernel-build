@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Suppress the charger QC/HVDCP path on the published vendor/oplus ICs.
+"""Match the stock 4.19.191 charger QC/HVDCP behaviour in vendor/oplus.
 
-The C25s PMIC wall block reports register 0x0B = 0x86 (vbus_stat 4 = HVDCP),
-so oplus_bq2589x hands the block to the QC path, switches it to HVDCP 9V and
-the block detaches after ~12 s.  The stock 4.14 driver reads 0xd6 (NON_STD),
-never enables HVDCP, keeps subtype 0 and charges at ICHG 1000 mA.  Disable the
-QC/HVDCP path explicitly: no boot-time HVDCP switch, no BC1.2 HVDCP retry.
+The published android-13 vendor tree carries forced-HVDCP paths that the
+stock C25s kernel does not have (bq2589x_switch_to_hvdcp at boot and in the
+BC1.2 retry work).  On the C25s the block then switches to 9 V and detaches
+after ~12 s.  The stock kernel only runs the generic oplus_bq2589x_set_qc_config
+logic, which honours disable_qc/disable_QC.  Keep disable_qc at 0, block the
+custom sy6970 forced-9 V path with disable_QC = 1, drop the boot-time HVDCP
+block and make the BC1.2 HVDCP retry a no-op.
 """
 
 import argparse
@@ -13,13 +15,10 @@ import sys
 from pathlib import Path
 
 DEFAULT_VENDOR = "../vendor/oplus"
-MARKER = "C25S_NO_QC_HVDCP"
+MARKER = "C25S_NO_HVDCP"
 
 BQ = "kernel/charger/charger_ic/oplus_bq2589x.c"
 SY = "kernel/charger/charger_ic/oplus_sy6970_charger.c"
-
-BQ_DECL_OLD = "static bool disable_qc = 0;"
-BQ_DECL_NEW = "static bool disable_qc = 1; /* C25S_NO_QC_HVDCP */"
 
 # HVDCP enabled at boot inside bq2589x_init_work_handler(); drop the whole
 # block but keep the surrounding chgdet_en(false)/msleep/chgdet_en(true).
@@ -39,10 +38,10 @@ BC12_ANCHOR = (
     "\t\treturn;\n"
     "\t}\n"
 )
-BC12_GUARD = "\tif (disable_qc) /* C25S_NO_QC_HVDCP */\n\t\treturn;\n"
+BC12_GUARD = "\treturn; /* C25S_NO_HVDCP: stock has no forced BC1.2 HVDCP retry */\n"
 
 SY_DECL_OLD = "static bool disable_QC = 0;"
-SY_DECL_NEW = "static bool disable_QC = 1; /* C25S_NO_QC_HVDCP */"
+SY_DECL_NEW = "static bool disable_QC = 1; /* C25S_NO_HVDCP */"
 
 
 def main() -> int:
@@ -71,7 +70,8 @@ def main() -> int:
         print("already patched")
         return 0
 
-    if BQ_DECL_OLD not in bq:
+    # disable_qc stays 0 (unchanged) as in the stock driver.
+    if "static bool disable_qc = 0;" not in bq:
         print("ERROR: bq2589x disable_qc declaration not found", file=sys.stderr)
         return 1
     if HVDCP_BOOT_BLOCK not in bq:
@@ -86,18 +86,17 @@ def main() -> int:
         print("ERROR: sy6970 disable_QC declaration not found", file=sys.stderr)
         return 1
 
-    bq_new = bq.replace(BQ_DECL_OLD, BQ_DECL_NEW, 1)
-    bq_new = bq_new.replace(HVDCP_BOOT_BLOCK, "", 1)
+    bq_new = bq.replace(HVDCP_BOOT_BLOCK, "", 1)
     bq_new = bq_new.replace(BC12_ANCHOR, BC12_ANCHOR + BC12_GUARD, 1)
     sy_new = sy.replace(SY_DECL_OLD, SY_DECL_NEW, 1)
 
     if args.check:
-        print("PASS: anchors found, QC/HVDCP patch would apply")
+        print("PASS: anchors found, stock QC/HVDCP patch would apply")
         return 0
 
     bq_path.write_text(bq_new, encoding="utf-8")
     sy_path.write_text(sy_new, encoding="utf-8")
-    print("patched charger QC/HVDCP path (disable_qc + disable_QC + no boot HVDCP)")
+    print("patched charger QC/HVDCP path (disable_QC=1 + no boot/BC1.2 HVDCP)")
     return 0
 
 
