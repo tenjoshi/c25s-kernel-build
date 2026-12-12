@@ -397,6 +397,7 @@ jobs:
           # never programs the TCPC role, so the port stays source/DRP and
           # chargers never apply VBUS. See ci/patch_tcpc_role.py.
           python3 ci/patch_tcpc_role.py
+          python3 ci/patch_charger_qc.py "$VENDOR"
 
       - name: Install build dependencies
         run: |
