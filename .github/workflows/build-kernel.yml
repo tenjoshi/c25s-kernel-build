@@ -399,6 +399,7 @@ jobs:
           python3 ci/patch_tcpc_role.py
           python3 ci/patch_charger_qc.py "$VENDOR"
           python3 ci/patch_usbtemp_mv.py "$VENDOR"
+          python3 ci/patch_otg_boost.py "$VENDOR"
 
       - name: Install build dependencies
         run: |
