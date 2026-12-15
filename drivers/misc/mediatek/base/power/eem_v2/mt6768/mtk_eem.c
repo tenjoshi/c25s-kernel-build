@@ -203,7 +203,8 @@ unsigned int ptp_data[3] = {0, 0, 0};
 unsigned int gpu_opp0_t_volt[6] = {
 	105000, 105000, 102500, 100000, 97500, 95000
 };
-unsigned int gpu_vb[3] = {95000, 91250, 87500};
+/* C25s OC: GPU top OPP is 1050 MHz; give the 0.875 V bin +25 mV headroom (0.900 V) */
+unsigned int gpu_vb[3] = {95000, 91250, 90000};
 unsigned int gpu_vb_flag;
 unsigned int gpu_vb_volt;
 
